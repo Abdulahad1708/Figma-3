@@ -1,0 +1,261 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Futbol O'yini — HTML &amp; CSS</title>
+  <link rel="stylesheet" href="styl.css" />
+</head>
+<body>
+  <div class="game-wrapper">
+    <header class="scoreboard">
+      <div class="team team-left">
+        <span class="team-badge">KO'K</span>
+        <span id="scoreLeft" class="score">0</span>
+      </div>
+
+      <div class="match-info">
+        <span class="match-title">FUTBOL MAYDONI</span>
+        <button id="resetBtn" class="reset-btn" type="button">Qayta boshlash</button>
+      </div>
+
+      <div class="team team-right">
+        <span id="scoreRight" class="score">0</span>
+        <span class="team-badge team-badge-red">QIZIL</span>
+      </div>
+    </header>
+
+    <div class="pitch" id="pitch">
+      <!-- Maydon chiziqlari -->
+      <div class="pitch-border"></div>
+      <div class="halfway-line"></div>
+      <div class="center-circle"></div>
+      <div class="center-spot"></div>
+
+      <!-- Chap jarima maydoni va darvoza -->
+      <div class="penalty-area penalty-left"></div>
+      <div class="goal-area goal-area-left"></div>
+      <div class="goal goal-left" id="goalLeft"></div>
+
+      <!-- O'ng jarima maydoni va darvoza -->
+      <div class="penalty-area penalty-right"></div>
+      <div class="goal-area goal-area-right"></div>
+      <div class="goal goal-right" id="goalRight"></div>
+
+      <!-- O'yinchilar va to'p -->
+      <div class="player player-left" id="playerLeft" title="W A S D bilan harakat">1</div>
+      <div class="player player-right" id="playerRight" title="Strelkalar bilan harakat">2</div>
+      <div class="ball" id="ball"></div>
+
+      <!-- Gol xabari -->
+      <div class="goal-banner" id="goalBanner">GOOOL!</div>
+    </div>
+
+    <footer class="controls-help">
+      <span><strong>KO'K (1):</strong> W, A, S, D</span>
+      <span><strong>QIZIL (2):</strong> ↑, ↓, ←, →</span>
+      <span><strong>Zarba:</strong> To'pga yaqinlashib yuguring</span>
+    </footer>
+  </div>
+
+  <script>
+    const pitch = document.getElementById('pitch');
+    const playerLeft = document.getElementById('playerLeft');
+    const playerRight = document.getElementById('playerRight');
+    const ball = document.getElementById('ball');
+    const scoreLeftEl = document.getElementById('scoreLeft');
+    const scoreRightEl = document.getElementById('scoreRight');
+    const goalBanner = document.getElementById('goalBanner');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const keys = {};
+    let scoreLeft = 0;
+    let scoreRight = 0;
+    let goalLock = false;
+
+    const p1 = { x: 0, y: 0, vx: 0, vy: 0, speed: 4.4, size: 38 };
+    const p2 = { x: 0, y: 0, vx: 0, vy: 0, speed: 4.4, size: 38 };
+    const b = { x: 0, y: 0, vx: 0, vy: 0, radius: 13, friction: 0.985 };
+
+    function resetPositions(keepScore = true) {
+      const w = pitch.clientWidth;
+      const h = pitch.clientHeight;
+
+      p1.x = w * 0.25 - p1.size / 2;
+      p1.y = h / 2 - p1.size / 2;
+      p1.vx = 0;
+      p1.vy = 0;
+
+      p2.x = w * 0.75 - p2.size / 2;
+      p2.y = h / 2 - p2.size / 2;
+      p2.vx = 0;
+      p2.vy = 0;
+
+      b.x = w / 2;
+      b.y = h / 2;
+      b.vx = 0;
+      b.vy = 0;
+
+      if (!keepScore) {
+        scoreLeft = 0;
+        scoreRight = 0;
+        scoreLeftEl.textContent = '0';
+        scoreRightEl.textContent = '0';
+      }
+
+      goalLock = false;
+      goalBanner.classList.remove('show');
+      render();
+    }
+
+    function movePlayer(player, up, down, left, right) {
+      let dx = 0;
+      let dy = 0;
+      if (keys[up]) dy -= 1;
+      if (keys[down]) dy += 1;
+      if (keys[left]) dx -= 1;
+      if (keys[right]) dx += 1;
+
+      if (dx !== 0 && dy !== 0) {
+        const inv = 1 / Math.SQRT2;
+        dx *= inv;
+        dy *= inv;
+      }
+
+      player.vx = dx * player.speed;
+      player.vy = dy * player.speed;
+      player.x += player.vx;
+      player.y += player.vy;
+
+      const maxX = pitch.clientWidth - player.size;
+      const maxY = pitch.clientHeight - player.size;
+
+      if (player.x < 12) player.x = 12;
+      if (player.x > maxX - 12) player.x = maxX - 12;
+      if (player.y < 12) player.y = 12;
+      if (player.y > maxY - 12) player.y = maxY - 12;
+    }
+
+    function collidePlayerBall(player) {
+      const pcx = player.x + player.size / 2;
+      const pcy = player.y + player.size / 2;
+      const pr = player.size / 2;
+
+      const dx = b.x - pcx;
+      const dy = b.y - pcy;
+      const dist = Math.hypot(dx, dy);
+      const minDist = pr + b.radius;
+
+      if (dist < minDist && dist > 0) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = minDist - dist;
+
+        b.x += nx * overlap;
+        b.y += ny * overlap;
+
+        b.vx = nx * 7.2 + player.vx * 0.65;
+        b.vy = ny * 7.2 + player.vy * 0.65;
+      }
+    }
+
+    function checkGoal() {
+      if (goalLock) return;
+
+      const h = pitch.clientHeight;
+      const goalTop = h / 2 - 68;
+      const goalBottom = h / 2 + 68;
+
+      if (b.x - b.radius <= 18 && b.y > goalTop && b.y < goalBottom) {
+        scoreRight += 1;
+        scoreRightEl.textContent = String(scoreRight);
+        triggerGoal("QIZIL JAMOA GOL URDI!");
+      } else if (b.x + b.radius >= pitch.clientWidth - 18 && b.y > goalTop && b.y < goalBottom) {
+        scoreLeft += 1;
+        scoreLeftEl.textContent = String(scoreLeft);
+        triggerGoal("KO'K JAMOA GOL URDI!");
+      }
+    }
+
+    function triggerGoal(text) {
+      goalLock = true;
+      goalBanner.textContent = text;
+      goalBanner.classList.add('show');
+      setTimeout(() => resetPositions(true), 1500);
+    }
+
+    function updateBall() {
+      const w = pitch.clientWidth;
+      const h = pitch.clientHeight;
+      const goalTop = h / 2 - 68;
+      const goalBottom = h / 2 + 68;
+
+      b.x += b.vx;
+      b.y += b.vy;
+      b.vx *= b.friction;
+      b.vy *= b.friction;
+
+      if (Math.abs(b.vx) < 0.05) b.vx = 0;
+      if (Math.abs(b.vy) < 0.05) b.vy = 0;
+
+      if (b.y - b.radius < 12) {
+        b.y = 12 + b.radius;
+        b.vy *= -0.82;
+      } else if (b.y + b.radius > h - 12) {
+        b.y = h - 12 - b.radius;
+        b.vy *= -0.82;
+      }
+
+      const inGoalHeight = b.y > goalTop && b.y < goalBottom;
+
+      if (!inGoalHeight) {
+        if (b.x - b.radius < 12) {
+          b.x = 12 + b.radius;
+          b.vx *= -0.82;
+        } else if (b.x + b.radius > w - 12) {
+          b.x = w - 12 - b.radius;
+          b.vx *= -0.82;
+        }
+      }
+
+      checkGoal();
+    }
+
+    function render() {
+      playerLeft.style.transform = `translate(${p1.x}px, ${p1.y}px)`;
+      playerRight.style.transform = `translate(${p2.x}px, ${p2.y}px)`;
+      ball.style.transform = `translate(${b.x - b.radius}px, ${b.y - b.radius}px)`;
+    }
+
+    function loop() {
+      if (!goalLock) {
+        movePlayer(p1, 'KeyW', 'KeyS', 'KeyA', 'KeyD');
+        movePlayer(p2, 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight');
+        collidePlayerBall(p1);
+        collidePlayerBall(p2);
+        updateBall();
+      }
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        e.preventDefault();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    resetBtn.addEventListener('click', () => resetPositions(false));
+    window.addEventListener('resize', () => resetPositions(true));
+
+    resetPositions(false);
+    loop();
+  </script>
+</body>
+</html>
